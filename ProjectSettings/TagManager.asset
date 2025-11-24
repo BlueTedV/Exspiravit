@@ -12,9 +12,9 @@ TagManager:
   - Ground
   - Water
   - UI
-  - 
-  - 
-  - 
+  - Searchable
+  - Player
+  - Interactable
   - 
   - 
   - 
@@ -41,4 +41,16 @@ TagManager:
   m_SortingLayers:
   - name: Default
     uniqueID: 0
+    locked: 0
+  - name: Background
+    uniqueID: 3143254451
+    locked: 0
+  - name: Map
+    uniqueID: 1886568021
+    locked: 0
+  - name: Player
+    uniqueID: 1007663795
+    locked: 0
+  - name: UI
+    uniqueID: 983338621
     locked: 0

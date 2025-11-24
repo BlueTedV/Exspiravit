@@ -1,37 +1,43 @@
 using UnityEngine;
 using UnityEngine.UI;
+using System.Collections;
 
 public class PlayerMovement : MonoBehaviour
 {
     [Header("Movement")]
-    [SerializeField] private float baseSpeed = 5f; // Renamed from 'speed'
+    [SerializeField] private float baseSpeed = 5f;
     [SerializeField] private float jumpHeight = 10f;
 
-    [Header("Sprinting")]
+    [Header("Sprinting & Stamina")]
     [SerializeField] private float sprintMultiplier = 1.8f;
     [SerializeField] private float maxStamina = 100f;
-    [SerializeField] private float staminaDrainRate = 30f; // Units per second
+    [SerializeField] private float staminaDrainRate = 30f;
     [SerializeField] private float staminaRechargeRate = 40f;
-    [SerializeField] private float rechargeDelay = 1f; // Delay before recharging
+    [SerializeField] private float rechargeDelay = 1f;
+    [SerializeField] private Slider staminaSlider;
+
+    [Header("Infinite Stamina (Soda Effect)")]
+    public bool hasInfiniteStamina = false;
+    public float infiniteStaminaDuration = 0f;
+    private Coroutine infiniteStaminaCoroutine;
 
     [Header("Ground Check")]
     [SerializeField] private Transform groundCheck;
     [SerializeField] private float groundCheckRadius = 0.2f;
     [SerializeField] private string groundTag = "Ground";
 
-    // UI Reference
-    [SerializeField] private Slider staminaSlider; // Assign in Inspector
+    [Header("Inventory")]
+    public InventoryManager inventoryManager;
 
     private Rigidbody2D body;
     private bool isGrounded;
     private float lastGroundedTime;
     private float coyoteTime = 0.1f;
     private Vector3 baseScale;
-
-    // Stamina System
     private float currentStamina;
     private float lastSprintTime;
     private bool isSprinting;
+    private bool canMove = true;
 
     private void Awake()
     {
@@ -58,6 +64,8 @@ public class PlayerMovement : MonoBehaviour
 
     private void Update()
     {
+        if (!canMove) return;
+
         CheckGroundStatus();
 
         // Jump input
@@ -67,24 +75,68 @@ public class PlayerMovement : MonoBehaviour
             Jump();
         }
 
-        // Sprint input handling (for UI and audio feedback)
-        isSprinting = Input.GetKey(KeyCode.LeftShift) && Mathf.Abs(Input.GetAxis("Horizontal")) > 0.1f;
+        // Item usage
+        if (Input.GetKeyDown(KeyCode.E))
+        {
+            UseSelectedItem();
+        }
+
+        // Sprint input (for UI feedback only)
+        bool horizontalInput = Mathf.Abs(Input.GetAxis("Horizontal")) > 0.1f;
+        isSprinting = Input.GetKey(KeyCode.LeftShift) && horizontalInput;
+
+              if (Input.GetKeyDown(KeyCode.F2))
+        {
+            Debug.Log($"=== PLAYER DEBUG ===");
+            Debug.Log($"PlayerMovement script: {(this != null ? "EXISTS" : "NULL")}");
+            Debug.Log($"InventoryManager reference: {(inventoryManager != null ? "SET" : "NULL")}");
+            Debug.Log($"UIManager.Instance: {(UIManager.Instance != null ? "EXISTS" : "NULL")}");
+
+            if (inventoryManager != null)
+            {
+                Debug.Log($"Inventory slots: {(inventoryManager.slots != null ? inventoryManager.slots.Length : "NULL")}");
+                Debug.Log($"Selected slot: {inventoryManager.selectedSlot}");
+            }
+        }
     }
+
     private void FixedUpdate()
     {
+        if (!canMove) return;
+
         float horizontalInput = Input.GetAxis("Horizontal");
         float currentSpeed = baseSpeed;
 
-        // Handle sprinting
-        if (isSprinting && currentStamina > 0)
+        // Handle stamina and sprinting
+        if (isSprinting)
         {
-            currentSpeed *= sprintMultiplier;
-            currentStamina -= staminaDrainRate * Time.fixedDeltaTime;
-            lastSprintTime = Time.time;
+            if (hasInfiniteStamina || currentStamina > 0)
+            {
+                currentSpeed *= sprintMultiplier;
+                
+                if (!hasInfiniteStamina)
+                {
+                    currentStamina -= staminaDrainRate * Time.fixedDeltaTime;
+                    lastSprintTime = Time.time;
+                }
+            }
         }
         else if (Time.time - lastSprintTime > rechargeDelay && currentStamina < maxStamina)
         {
-            currentStamina += staminaRechargeRate * Time.fixedDeltaTime;
+            if (!hasInfiniteStamina) // Only recharge if not in infinite stamina mode
+            {
+                currentStamina += staminaRechargeRate * Time.fixedDeltaTime;
+            }
+        }
+
+        // Apply infinite stamina duration timer
+        if (hasInfiniteStamina)
+        {
+            infiniteStaminaDuration -= Time.fixedDeltaTime;
+            if (infiniteStaminaDuration <= 0)
+            {
+                EndInfiniteStamina();
+            }
         }
 
         // Clamp stamina values
@@ -105,6 +157,7 @@ public class PlayerMovement : MonoBehaviour
 
         UpdateStaminaUI();
     }
+
     private void CheckGroundStatus()
     {
         Collider2D[] hitColliders = Physics2D.OverlapCircleAll(
@@ -131,6 +184,18 @@ public class PlayerMovement : MonoBehaviour
         body.velocity = new Vector2(body.velocity.x, jumpHeight);
     }
 
+    private void UseSelectedItem()
+    { 
+        if (inventoryManager != null)
+        {
+            inventoryManager.UseSelectedItem(this); // Pass player reference
+        }
+        else
+        {
+            Debug.LogWarning("InventoryManager reference not set on player!");
+        }
+    }
+
     private void OnDrawGizmosSelected()
     {
         if (groundCheck == null) return;
@@ -140,19 +205,87 @@ public class PlayerMovement : MonoBehaviour
 
     private void UpdateStaminaUI()
     {
-        if (staminaSlider == null) return; // Safety check
+        if (staminaSlider == null) return;
         
-        // Update the slider value (0-1 range)
+        // Update slider value
         staminaSlider.value = currentStamina / maxStamina;
         
-        // Optional: Change color when low stamina
+        // Change color based on stamina level
         Image fillImage = staminaSlider.fillRect.GetComponent<Image>();
-        fillImage.color = currentStamina < 30f ? Color.red : new Color(0.3f, 0.7f, 0.3f); // Green to red
+        if (hasInfiniteStamina)
+        {
+            fillImage.color = new Color(0.2f, 0.8f, 1f); // Blue for infinite stamina
+        }
+        else
+        {
+            fillImage.color = currentStamina < 30f ? Color.red : new Color(0.3f, 0.7f, 0.3f);
+        }
         
-        // Toggle visibility (hide when full and not sprinting)
+        // Show UI when relevant
         staminaSlider.gameObject.SetActive(
-            isSprinting || currentStamina < maxStamina
+            isSprinting || currentStamina < maxStamina || hasInfiniteStamina
         );
     }
 
+    // ===== INFINITE STAMINA SYSTEM =====
+    public void ActivateInfiniteStamina(float duration)
+    {
+        Debug.Log($"Activating infinite stamina for {duration} seconds");
+        
+        hasInfiniteStamina = true;
+        infiniteStaminaDuration = duration;
+        currentStamina = maxStamina; // Reset stamina
+        
+        // Cancel any existing coroutine
+        if (infiniteStaminaCoroutine != null)
+        {
+            StopCoroutine(infiniteStaminaCoroutine);
+        }
+        
+        infiniteStaminaCoroutine = StartCoroutine(InfiniteStaminaRoutine());
+        
+        // Visual feedback
+        ShowTemporaryMessage("Infinite Stamina!", 2f, Color.cyan);
+    }
+
+    private IEnumerator InfiniteStaminaRoutine()
+    {
+        while (infiniteStaminaDuration > 0)
+        {
+            yield return null;
+        }
+        
+        EndInfiniteStamina();
+    }
+
+    private void EndInfiniteStamina()
+    {
+        hasInfiniteStamina = false;
+        Debug.Log("Infinite stamina ended");
+        
+        // Visual feedback
+        ShowTemporaryMessage("Stamina Normal", 1f, Color.yellow);
+    }
+
+    private void ShowTemporaryMessage(string message, float duration, Color color)
+    {
+        if (UIManager.Instance != null)
+        {
+            UIManager.Instance.ShowTemporaryMessage(message, duration, color);
+        }
+        else
+        {
+            Debug.Log(message);
+        }
+    }
+
+    public float GetStaminaPercentage()
+    {
+        return currentStamina / maxStamina;
+    }
+
+    public void SetCanMove(bool canMove)
+    {
+        this.canMove = canMove;
+    }
 }
